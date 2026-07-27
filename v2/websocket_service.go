@@ -189,6 +189,12 @@ func WsDepthServe100Ms(symbol string, handler WsDepthHandler, errHandler ErrHand
 	return wsDepthServe(endpoint, handler, errHandler)
 }
 
+// WsDepthServe0Ms serve websocket depth handler with a symbol, using 0msec updates
+func WsDepthServe0Ms(symbol string, handler WsDepthHandler, errHandler ErrHandler) (doneC, stopC chan struct{}, err error) {
+	endpoint := fmt.Sprintf("%s/%s@depth@0ms", getWsEndpoint(), strings.ToLower(symbol))
+	return wsDepthServe(endpoint, handler, errHandler)
+}
+
 // WsDepthServe serve websocket depth handler with an arbitrary endpoint address
 func wsDepthServe(endpoint string, handler WsDepthHandler, errHandler ErrHandler) (doneC, stopC chan struct{}, err error) {
 	cfg := newWsConfig(endpoint)
