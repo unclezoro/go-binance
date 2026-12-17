@@ -32,19 +32,24 @@ func newWsConfig(endpoint string) *WsConfig {
 }
 
 func wsServe(cfg *WsConfig, handler WsHandler, errHandler ErrHandler) (doneC, stopC chan struct{}, err error) {
-	return wsServeWithConnHandler(cfg, handler, errHandler, func(ctx context.Context, c *websocket.Conn) {
-		if WebsocketKeepalive {
-			// This function overwrites the default ping frame handler
-			// sent by the websocket API server
-			keepAliveWithPong(ctx, c, WebsocketTimeout)
-		}
-	})
+	return wsServeWithConnHandler(cfg, handler, errHandler, wsKeepalive)
+}
+
+func wsKeepalive(ctx context.Context, c *websocket.Conn) {
+	if WebsocketKeepalive {
+		keepAliveWithPong(ctx, c, WebsocketTimeout)
+	}
 }
 
 type ConnHandler func(context.Context, *websocket.Conn)
 
 // WsServeWithConnHandler serves websocket with custom connection handler, useful for custom keepalive
 var wsServeWithConnHandler = func(cfg *WsConfig, handler WsHandler, errHandler ErrHandler, connHandler ConnHandler) (doneC, stopC chan struct{}, err error) {
+	return wsServeFrames(cfg, func(_ int, message []byte) { handler(message) }, errHandler, connHandler)
+}
+
+// wsServeFrames preserves the WebSocket message type for streams that mix binary data and JSON control messages.
+func wsServeFrames(cfg *WsConfig, handler func(int, []byte), errHandler ErrHandler, connHandler ConnHandler) (doneC, stopC chan struct{}, err error) {
 	proxy := http.ProxyFromEnvironment
 	if cfg.Proxy != nil {
 		u, err := url.Parse(*cfg.Proxy)
@@ -83,24 +88,24 @@ var wsServeWithConnHandler = func(cfg *WsConfig, handler WsHandler, errHandler E
 		// Wait for the stopC channel to be closed.  We do that in a
 		// separate goroutine because ReadMessage is a blocking
 		// operation.
-		silent := false
+		var stopping uint32
 		go func() {
 			select {
 			case <-stopC:
-				silent = true
+				atomic.StoreUint32(&stopping, 1)
 			case <-doneC:
 			}
 			c.Close()
 		}()
 		for {
-			_, message, err := c.ReadMessage()
+			messageType, message, err := c.ReadMessage()
 			if err != nil {
-				if !silent {
+				if atomic.LoadUint32(&stopping) == 0 {
 					errHandler(err)
 				}
 				return
 			}
-			handler(message)
+			handler(messageType, message)
 		}
 	}()
 	return

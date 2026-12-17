@@ -275,6 +275,47 @@ go func() {
 <-doneC
 ```
 
+#### Spot SBE best bid/ask
+
+The [SBE best bid/ask stream](https://github.com/binance/binance-spot-api-docs/blob/master/sbe-market-data-streams.md#best-bidask-streams)
+requires an Ed25519 API key. The SDK sends the key in the WebSocket handshake.
+Keep the private key out of the subscription code.
+
+```go
+apiKey := os.Getenv("BINANCE_SBE_API_KEY")
+handler := func(e *binance.WsSBEBestBidAskEvent) {
+    quote := e.BookTicker()
+    fmt.Printf("%s %d bid %s x %s ask %s x %s\n",
+        quote.Symbol, e.EventTime, quote.BestBidPrice, quote.BestBidQty,
+        quote.BestAskPrice, quote.BestAskQty)
+}
+errHandler := func(err error) { log.Print(err) }
+doneC, stopC, err := binance.WsSBEBestBidAskServe("BTCUSDT", apiKey, handler, errHandler)
+if err != nil {
+    log.Print(err)
+    return
+}
+select {
+case <-doneC:
+case <-time.After(10 * time.Second):
+    close(stopC)
+    <-doneC
+}
+```
+
+For multiple symbols on one connection, use
+`binance.WsCombinedSBEBestBidAskServe([]string{"BTCUSDT", "ETHUSDT"}, apiKey, handler, errHandler)`.
+`EventTime` is in Unix microseconds. The raw price and quantity fields are integer
+mantissas with separate `PriceExponent` and `QtyExponent` values. Call `BookTicker()`
+for exact decimal strings. Binance may skip intermediate updates under load.
+
+To run the live Spot mainnet test, provide `BINANCE_SBE_API_KEY` in the test
+process environment and run the following from `v2`.
+
+```sh
+go test -race -tags=integration -run '^TestSBEBestBidAskIntegration$' -count=1 -v .
+```
+
 #### Kline
 
 ```golang
